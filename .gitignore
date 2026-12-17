@@ -1,0 +1,54 @@
+# ---- Unity generated folders ----
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+
+# ---- Asset meta noise ----
+sysinfo.txt
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# ---- IDE / OS ----
+.vs/
+.idea/
+.vscode/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+.DS_Store
+Thumbs.db
+
+# ---- Unity crash reports ----
+crashlytics-build.properties
+
+# ---- Builds & artifacts (never commit) ----
+Builds/**/*.apk
+Builds/**/*.aab
+Builds/**/*.exe
+Builds/**/*.zip
+*.apk
+*.aab
+
+# ---- Secrets: never commit keystores or licenses ----
+*.keystore
+*.jks
+*.p12
+*.ulf
+unity3d_license*

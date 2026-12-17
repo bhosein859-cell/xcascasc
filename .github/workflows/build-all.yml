@@ -1,0 +1,28 @@
+# ============================================================
+# WAREHOUSE TYCOON — Build All (Windows + Android in one run)
+# Trigger manually from the Actions tab, on tags, or on releases.
+# ============================================================
+name: Build All
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  release:
+    types: [ published ]
+
+concurrency:
+  group: build-all-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows
+    uses: ./.github/workflows/build-windows.yml
+    secrets: inherit
+
+  android:
+    name: Android
+    uses: ./.github/workflows/build-android.yml
+    secrets: inherit
+    with:
+      aab: ${{ github.event_name == 'release' || github.ref_type == 'tag' }}

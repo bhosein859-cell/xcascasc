@@ -1,0 +1,59 @@
+# ============================================================
+# WAREHOUSE TYCOON — Windows x86_64 build (Mono, ZIP artifact)
+# Requires repo secrets: UNITY_LICENSE (activation file contents)
+#   optional: UNITY_EMAIL + UNITY_PASSWORD + UNITY_SERIAL (Pro)
+# ============================================================
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: [ main ]
+    paths:
+      - 'Assets/**'
+      - 'Packages/**'
+      - 'ProjectSettings/**'
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Windows x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (with LFS)
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-win-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: |
+            Library-win-
+
+      - name: Build Windows
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          GIT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        with:
+          targetPlatform: StandaloneWindows64
+          buildMethod: WarehouseTycoon.EditorTools.BuildScript.BuildWindows
+          allowDirtyBuild: true
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WarehouseTycoon-Windows-${{ github.run_number }}
+          path: Builds/WarehouseTycoon-Windows.zip
+          if-no-files-found: error
+          retention-days: 30
