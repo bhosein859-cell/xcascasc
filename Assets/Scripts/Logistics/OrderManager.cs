@@ -61,6 +61,17 @@ namespace WarehouseTycoon.Logistics
             if (Orders.Count == 0) CreateOrder(1, 4);
         }
 
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        public void SyncSequenceFromLoaded()
+        {
+            foreach (var o in Orders)
+                _seq = Math.Max(_seq, o.Id + 1);
+        }
+
         public IEnumerable<CustomerOrder> Active =>
             Orders.Where(o => o.State == OrderState.Pending || o.State == OrderState.Picking ||
                               o.State == OrderState.Late).OrderBy(o => o.DueDay);
@@ -120,50 +131,52 @@ namespace WarehouseTycoon.Logistics
 
         void EnsureBatches(int day, InventoryManager inv, Warehouse.WarehouseManager wh)
         {
-            // two milk batches with different expiry in different cold slots
-            var milkLocs = wh.Locations.Where(l => l.Zone == Zone.ColdStorage && l.PrimaryItem == "milk").ToList();
-            if (milkLocs.Count == 0)
+            // two distinct milk batches with different expiry dates
+            var milkLots = inv.Lots.Where(l => !l.Reserved && l.ItemId == "milk" && l.Qty > 0)
+                .OrderBy(l => l.ExpiryDay).ToList();
+            if (milkLots.Count == 0)
             {
                 var free = StorageManager.Instance?.FindFreeSlot(ItemCatalog.Get("milk"));
-                if (free != null) { inv.AddLot("milk", free.Id, 12, day); milkLocs.Add(free); }
+                if (free != null) milkLots.Add(inv.AddLot("milk", free.Id, 12, day));
             }
-            if (milkLocs.Count >= 1)
+            if (milkLots.Count == 1)
             {
-                var lots = inv.Lots.Where(l => l.ItemId == "milk").OrderBy(l => l.ExpiryDay).ToList();
-                if (lots.Count >= 1) lots[0].ExpiryDay = day + 3;   // earliest expiry
-                if (lots.Count >= 1) lots[0].Qty = Mathf.Max(lots[0].Qty, 8);
-                if (lots.Count >= 2) { lots[1].ExpiryDay = day + 6; lots[1].Qty = Mathf.Max(lots[1].Qty, 8); }
-                else
-                {
-                    var free = StorageManager.Instance?.FindFreeSlot(ItemCatalog.Get("milk"));
-                    if (free != null)
-                    {
-                        var l = inv.AddLot("milk", free.Id, 8, day);
-                        l.ExpiryDay = day + 6;
-                    }
-                }
+                var free = StorageManager.Instance?.FindFreeSlot(ItemCatalog.Get("milk"));
+                if (free != null) milkLots.Add(inv.AddLot("milk", free.Id, 8, day));
+            }
+            if (milkLots.Count >= 1)
+            {
+                milkLots[0].ExpiryDay = day + 3;   // earliest expiry → FEFO correct answer
+                milkLots[0].Qty = Mathf.Max(milkLots[0].Qty, 8);
+            }
+            if (milkLots.Count >= 2)
+            {
+                milkLots[1].ExpiryDay = day + 7;
+                milkLots[1].Qty = Mathf.Max(milkLots[1].Qty, 8);
             }
 
-            // two rice batches with different receipt dates
-            var riceLots = inv.Lots.Where(l => l.ItemId == "rice").OrderBy(l => l.ReceivedDay).ToList();
+            // two distinct rice batches with different receipt dates
+            var riceLots = inv.Lots.Where(l => !l.Reserved && l.ItemId == "rice" && l.Qty > 0)
+                .OrderBy(l => l.ReceivedDay).ToList();
+            if (riceLots.Count == 0)
+            {
+                var free = StorageManager.Instance?.FindFreeSlot(ItemCatalog.Get("rice"));
+                if (free != null) riceLots.Add(inv.AddLot("rice", free.Id, 12, day));
+            }
+            if (riceLots.Count == 1)
+            {
+                var free = StorageManager.Instance?.FindFreeSlot(ItemCatalog.Get("rice"));
+                if (free != null) riceLots.Add(inv.AddLot("rice", free.Id, 10, day));
+            }
             if (riceLots.Count >= 1)
             {
-                riceLots[0].ReceivedDay = day - 4;   // oldest receipt → FIFO correct answer
+                riceLots[0].ReceivedDay = Mathf.Max(1, day - 4);   // oldest receipt → FIFO correct answer
                 riceLots[0].Qty = Mathf.Max(riceLots[0].Qty, 10);
             }
             if (riceLots.Count >= 2)
             {
-                riceLots[1].ReceivedDay = day - 1;
+                riceLots[1].ReceivedDay = Mathf.Max(riceLots[0].ReceivedDay + 2, day);
                 riceLots[1].Qty = Mathf.Max(riceLots[1].Qty, 10);
-            }
-            else
-            {
-                var free = StorageManager.Instance?.FindFreeSlot(ItemCatalog.Get("rice"));
-                if (free != null)
-                {
-                    var l = inv.AddLot("rice", free.Id, 10, day);
-                    l.ReceivedDay = day - 1;
-                }
             }
             wh.RefreshAllVisuals();
             GameEvents.RaiseStock();
@@ -174,7 +187,7 @@ namespace WarehouseTycoon.Logistics
         {
             var inv = InventoryManager.Instance;
             if (inv == null) return null;
-            var lots = inv.Lots.Where(l => l.ItemId == itemId && l.Qty > 0).ToList();
+            var lots = inv.Lots.Where(l => !l.Reserved && l.ItemId == itemId && l.Qty > 0).ToList();
             if (lots.Count == 0) return null;
             var best = strategy == "FEFO"
                 ? lots.OrderBy(l => l.ExpiryDay).ThenBy(l => l.ReceivedDay).First()
@@ -182,16 +195,26 @@ namespace WarehouseTycoon.Logistics
             return best.LocationId;
         }
 
-        /// <summary>Called by missions when the player picks a batch — validates + updates the order line.</summary>
-        public bool TryPickLine(CustomerOrder order, string itemId, string clickedLocationId, int day)
+        public static string PickingStrategyFor(CustomerOrder order, string itemId)
         {
+            var def = ItemCatalog.Get(itemId);
+            if (order != null && order.MissionOrder)
+                return (def != null && def.ColdChain) ? "FEFO" : "FIFO";
+            if (order != null && order.Strategy == "FEFO" && def != null && def.ShelfLifeDays > 0)
+                return "FEFO";
+            return (def != null && def.ColdChain) ? "FEFO" : "FIFO";
+        }
+
+        /// <summary>Called by missions when the player picks a batch — validates + updates the order line.</summary>
+        public bool TryPickLine(CustomerOrder order, string itemId, string clickedLocationId, int day, out int pickedQty)
+        {
+            pickedQty = 0;
             if (order == null) return false;
             var line = order.Lines.FirstOrDefault(l => l.ItemId == itemId && l.Picked < l.Qty);
             if (line == null) return false;
 
-            string correct = CorrectBatchLocation(itemId, order.Strategy == "FEFO" || itemId == "milk" ? "FEFO" : "FIFO");
-            string strategy = itemId == "milk" ? "FEFO" : "FIFO";
-            correct = CorrectBatchLocation(itemId, strategy);
+            string strategy = PickingStrategyFor(order, itemId);
+            string correct = CorrectBatchLocation(itemId, strategy);
 
             if (clickedLocationId != correct)
             {
@@ -201,15 +224,17 @@ namespace WarehouseTycoon.Logistics
                     strategy == "FEFO"
                         ? "FEFO یعنی First-Expired-First-Out: کالایی که زودتر منقضی می‌شود باید اول برداشته شود تا ضایعات به حداقل برسد."
                         : "FIFO یعنی First-In-First-Out: کالایی که زودتر وارد انبار شده باید اول مصرف شود تا موجودی کهنه نماند.",
-                    "قبل از برداشت، تاریخ انقضا/ورود لوت‌ها را مقایسه کنید."));
+                    "قبل از برداشت، تاریخ انقضا/ورود لوت‌ها را در کارت اطلاعات مقایسه کنید."));
                 return false;
             }
 
-            // commit the pick (remove from source location)
+            // commit the pick (remove only the requested quantity from the chosen location)
             var inv = InventoryManager.Instance;
             int remaining = line.Qty - line.Picked;
-            var picked = inv.Pick(itemId, remaining, strategy, day, out int got, out _);
+            var picked = inv.Pick(itemId, remaining, strategy, day, out int got, out _,
+                recordDemand: true, preferredLocationId: clickedLocationId);
             if (got <= 0) return false;
+            pickedQty = got;
             line.Picked += got;
             EconomyManager.Instance?.RegisterPick(got);
             if (order.State == OrderState.Pending) order.State = OrderState.Picking;
@@ -248,13 +273,14 @@ namespace WarehouseTycoon.Logistics
             GameEvents.RaiseOrders();
         }
 
-        /// <summary>Shipment: order must be complete. Returns revenue.</summary>
+        /// <summary>Shipment: order must be complete. Returns true if shipped.</summary>
         public bool Ship(CustomerOrder order, int day)
         {
-            if (order == null || !order.Complete) return false;
+            if (order == null || !order.Complete || order.State == OrderState.Shipped) return false;
+            bool wasLate = order.State == OrderState.Late;
             order.State = OrderState.Shipped;
             double revenue = GameConfig.OrderBaseRevenue + order.Units * GameConfig.OrderLineRevenuePerUnit;
-            EconomyManager.Instance?.AddShipment(order, revenue, day);
+            EconomyManager.Instance?.AddShipment(order, revenue, day, wasLate);
             GameEvents.RaiseOrders();
             return true;
         }

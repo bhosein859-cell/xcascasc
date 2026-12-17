@@ -101,10 +101,15 @@ namespace WarehouseTycoon.Warehouse
             }
         }
 
+        public void SetVisualVisible(bool visible)
+        {
+            if (_visualRoot != null) _visualRoot.gameObject.SetActive(visible);
+        }
+
         static int GameManagerDay() => Core.GameManager.Instance != null ? Core.GameManager.Instance.Day : 1;
 
         // ------------------------------------------------------------------
-        // Selection highlight
+        // Selection highlight (12 clean edges, no shadow casting)
         // ------------------------------------------------------------------
         public void SetHighlight(bool on)
         {
@@ -114,27 +119,30 @@ namespace WarehouseTycoon.Warehouse
                 _highlight = new GameObject("hl");
                 _highlight.transform.SetParent(transform, false);
                 _highlight.transform.localPosition = new Vector3(0, 1.0f, 0);
-                var m = WorldMaterials.Transparent(new Color(0.1f, 0.85f, 0.75f, 0.22f), 0.9f);
-                //12 edge beams of a wire cube
+                var m = WorldMaterials.Transparent(new Color(0.1f, 0.92f, 0.80f, 0.72f), 0.9f);
                 Vector3 s = new Vector3(2.1f, 2.2f, 2.1f);
                 float t = 0.06f;
-                Vector3[] offs =
+
+                void Edge(Vector3 pos, Vector3 size)
                 {
-                    new Vector3(0, s.y/2, 0), new Vector3(0, -s.y/2, 0)
-                };
-                for (int i = 0; i < 2; i++)
+                    var go = Prim.Box(_highlight.transform, "e", pos, size, m);
+                    var r = go.GetComponent<MeshRenderer>();
+                    if (r != null) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+
+                // 4 vertical edges
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int sz = -1; sz <= 1; sz += 2)
+                        Edge(new Vector3(sx * s.x / 2f, 0f, sz * s.z / 2f), new Vector3(t, s.y, t));
+
+                // 4 bottom + 4 top horizontal edges
+                for (int sy = -1; sy <= 1; sy += 2)
                 {
-                    Prim.Box(_highlight.transform, "e", offs[i], new Vector3(s.x, t, t), m);
-                    Prim.Box(_highlight.transform, "e", offs[i], new Vector3(t, t, s.z), m);
-                    Prim.Box(_highlight.transform, "e", offs[i], new Vector3(t, s.y, t), m);
-                    Prim.Box(_highlight.transform, "e", new Vector3(s.x/2, offs[i].y, 0), new Vector3(t, t, s.z), m);
-                    Prim.Box(_highlight.transform, "e", new Vector3(-s.x/2, offs[i].y, 0), new Vector3(t, t, s.z), m);
-                    Prim.Box(_highlight.transform, "e", new Vector3(0, offs[i].y, s.z/2), new Vector3(s.x, t, t), m);
-                    Prim.Box(_highlight.transform, "e", new Vector3(0, offs[i].y, -s.z/2), new Vector3(s.x, t, t), m);
-                    Prim.Box(_highlight.transform, "e", new Vector3(s.x/2, 0, s.z/2), new Vector3(t, s.y, t), m);
-                    Prim.Box(_highlight.transform, "e", new Vector3(-s.x/2, 0, s.z/2), new Vector3(t, s.y, t), m);
-                    Prim.Box(_highlight.transform, "e", new Vector3(s.x/2, 0, -s.z/2), new Vector3(t, s.y, t), m);
-                    Prim.Box(_highlight.transform, "e", new Vector3(-s.x/2, 0, -s.z/2), new Vector3(t, s.y, t), m);
+                    float y = sy * s.y / 2f;
+                    Edge(new Vector3(0f, y, s.z / 2f), new Vector3(s.x, t, t));
+                    Edge(new Vector3(0f, y, -s.z / 2f), new Vector3(s.x, t, t));
+                    Edge(new Vector3(s.x / 2f, y, 0f), new Vector3(t, t, s.z));
+                    Edge(new Vector3(-s.x / 2f, y, 0f), new Vector3(t, t, s.z));
                 }
             }
             else if (_highlight != null)

@@ -1,5 +1,5 @@
+using System.Collections.Generic;
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -7,11 +7,11 @@ using UnityEngine.Rendering.Universal;
 namespace WarehouseTycoon.EditorTools
 {
     /// <summary>
-    /// One-time project configuration that must exist for the game to run correctly:
-    ///  - Linear colour space (URP requirement)
+    /// One-time project configuration required for the game to render and build cleanly:
+    ///  - Linear colour space
     ///  - Universal Render Pipeline asset + renderer assigned to Graphics settings
     ///  - Main scene registered in Build Settings
-    /// Runs automatically when the project is opened (and after git clone).
+    /// Runs automatically on Editor open and is invoked directly by BuildScript before CI builds.
     /// </summary>
     [InitializeOnLoad]
     public static class ProjectSetup
@@ -37,28 +37,46 @@ namespace WarehouseTycoon.EditorTools
                 dirty = true;
             }
 
-            EnsureSceneInBuild();
-            EnsureUrp();
+            if (EnsureSceneInBuild()) dirty = true;
+            if (EnsureUrp()) dirty = true;
 
             if (dirty)
             {
                 AssetDatabase.SaveAssets();
+                AssetDatabase.Refresh();
                 Debug.Log("[WarehouseTycoon] Project setup applied.");
             }
         }
 
-        static void EnsureSceneInBuild()
+        static bool EnsureSceneInBuild()
         {
             var scenes = EditorBuildSettings.scenes;
             foreach (var s in scenes)
-                if (s.path == ScenePath) return;
-            var list = new System.Collections.Generic.List<EditorBuildSettingsScene>(scenes) { new EditorBuildSettingsScene(ScenePath, true) };
+                if (s.path == ScenePath && s.enabled) return false;
+
+            var list = new List<EditorBuildSettingsScene>();
+            bool updated = false;
+            foreach (var s in scenes)
+            {
+                if (s.path == ScenePath)
+                {
+                    list.Add(new EditorBuildSettingsScene(ScenePath, true));
+                    updated = true;
+                }
+                else
+                {
+                    list.Add(s);
+                }
+            }
+            if (!updated) list.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
             EditorBuildSettings.scenes = list.ToArray();
+            return true;
         }
 
-        static void EnsureUrp()
+        static bool EnsureUrp()
         {
-            if (GraphicsSettings.defaultRenderPipeline != null) return;
+            if (GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset)
+                return false;
 
             if (!AssetDatabase.IsValidFolder(SettingsFolder))
                 AssetDatabase.CreateFolder("Assets", "Settings");
@@ -74,18 +92,35 @@ namespace WarehouseTycoon.EditorTools
             if (pipeline == null)
             {
                 pipeline = UniversalRenderPipelineAsset.Create(rendererData);
+                pipeline.shadowDistance = 55f;
+                pipeline.msaaSampleCount = 2;
+                pipeline.supportsHDR = false;
                 AssetDatabase.CreateAsset(pipeline, PipelinePath);
             }
 
             GraphicsSettings.defaultRenderPipeline = pipeline;
-            QualitySettings.renderPipeline = null; // fall back to the default pipeline asset
+            // Clear any per-quality-level override so all tiers inherit the URP pipeline asset.
+            int prevLevel = QualitySettings.GetQualityLevel();
+            int count = QualitySettings.names != null ? QualitySettings.names.Length : 0;
+            for (int i = 0; i < count; i++)
+            {
+                QualitySettings.SetQualityLevel(i, false);
+                QualitySettings.renderPipeline = null;
+            }
+            if (count > 0) QualitySettings.SetQualityLevel(prevLevel, false);
+
             EditorUtility.SetDirty(pipeline);
+            EditorUtility.SetDirty(rendererData);
             AssetDatabase.SaveAssets();
             Debug.Log("[WarehouseTycoon] URP pipeline asset created and assigned.");
+            return true;
         }
 
-        /// <summary>Optional helper if the default URP creation path ever fails.</summary>
         [MenuItem("Warehouse Tycoon/Open Settings Folder")]
-        public static void OpenSettings() => EditorUtility.RevealInFinder(SettingsFolder);
+        public static void OpenSettings()
+        {
+            Ensure();
+            EditorUtility.RevealInFinder(SettingsFolder);
+        }
     }
 }

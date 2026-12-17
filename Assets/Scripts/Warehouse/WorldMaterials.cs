@@ -26,12 +26,18 @@ namespace WarehouseTycoon.Warehouse
             }
         }
 
+        static void SetMainColor(Material m, Color c)
+        {
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            else if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+        }
+
         public static Material Get(Color c, float smooth = 0.35f, float metallic = 0f)
         {
             string key = $"s{c.r:0.00},{c.g:0.00},{c.b:0.00},{c.a:0.00}_{smooth:0.00}_{metallic:0.00}";
-            if (_cache.TryGetValue(key, out var m)) return m;
+            if (_cache.TryGetValue(key, out var m) && m != null) return m;
             m = new Material(Lit);
-            m.SetColor("_BaseColor", c);
+            SetMainColor(m, c);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
             _cache[key] = m;
@@ -41,16 +47,20 @@ namespace WarehouseTycoon.Warehouse
         public static Material Transparent(Color c, float smooth = 0.85f, float metallic = 0f)
         {
             string key = $"t{c.r:0.00},{c.g:0.00},{c.b:0.00},{c.a:0.00}_{smooth:0.00}_{metallic:0.00}";
-            if (_cache.TryGetValue(key, out var m)) return m;
+            if (_cache.TryGetValue(key, out var m) && m != null) return m;
             m = new Material(Lit);
-            m.SetColor("_BaseColor", c);
+            SetMainColor(m, c);
+            if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
+            if (m.HasProperty("_AlphaClip")) m.SetFloat("_AlphaClip", 0f);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
             m.SetOverrideTag("RenderType", "Transparent");
             if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
             if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
             if (m.HasProperty("_ZWrite")) m.SetFloat("_ZWrite", 0f);
+            m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.SetShaderPassEnabled("ShadowCaster", false);
             m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
             _cache[key] = m;
             return m;
@@ -59,10 +69,10 @@ namespace WarehouseTycoon.Warehouse
         public static Material Emissive(Color baseColor, Color emission, float intensity = 2f)
         {
             string key = $"e{baseColor.r:0.00},{baseColor.g:0.00},{baseColor.b:0.00}_{emission.r:0.00},{emission.g:0.00},{emission.b:0.00}_{intensity:0.00}";
-            if (_cache.TryGetValue(key, out var m)) return m;
+            if (_cache.TryGetValue(key, out var m) && m != null) return m;
             m = new Material(Lit);
-            m.SetColor("_BaseColor", baseColor);
-            m.SetColor("_EmissionColor", emission * intensity);
+            SetMainColor(m, baseColor);
+            if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", emission * intensity);
             m.EnableKeyword("_EMISSION");
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.6f);
             _cache[key] = m;
@@ -72,9 +82,9 @@ namespace WarehouseTycoon.Warehouse
         public static Material Textured(Color tint, Texture2D tex, float tiling = 1f, float smooth = 0.25f)
         {
             string key = $"x{tint.r:0.00},{tint.g:0.00},{tint.b:0.00}_{tex.GetInstanceID()}_{tiling:0.00}";
-            if (_cache.TryGetValue(key, out var m)) return m;
+            if (_cache.TryGetValue(key, out var m) && m != null) return m;
             m = new Material(Lit);
-            m.SetColor("_BaseColor", tint);
+            SetMainColor(m, tint);
             m.mainTexture = tex;
             if (m.HasProperty("_BaseMap")) m.SetTextureScale("_BaseMap", new Vector2(tiling, tiling));
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);

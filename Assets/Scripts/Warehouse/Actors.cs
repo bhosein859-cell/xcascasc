@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using WarehouseTycoon.Core;
 
 namespace WarehouseTycoon.Warehouse
 {
@@ -13,11 +14,14 @@ namespace WarehouseTycoon.Warehouse
         /// <summary>When true the body keeps its initial yaw (straight reverse-into-dock moves).</summary>
         public bool LockYaw;
 
+        Coroutine _driveRoutine;
+
         public void Bind(Transform body) => Body = body;
 
         public void DriveTo(Vector3[] path, Action onDone)
         {
-            StartCoroutine(DriveRoutine(path, onDone));
+            if (_driveRoutine != null) StopCoroutine(_driveRoutine);
+            _driveRoutine = StartCoroutine(DriveRoutine(path, onDone));
         }
 
         IEnumerator DriveRoutine(Vector3[] path, Action onDone)
@@ -28,24 +32,28 @@ namespace WarehouseTycoon.Warehouse
                 target.y = transform.position.y;
                 while (true)
                 {
+                    float dt = GameManager.SimDeltaTime;
+                    if (dt <= 0f) { yield return null; continue; }
+
                     Vector3 to = target - transform.position;
                     to.y = 0f;
                     float d = to.magnitude;
                     if (d < 0.2f) break;
 
                     float speed = Speed * (i == path.Length - 1 ? Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(d / 6f)) : 1f);
-                    Vector3 step = to.normalized * (speed * Time.deltaTime);
+                    Vector3 step = to.normalized * (speed * dt);
                     if (step.magnitude > d) step = to;
                     transform.position += step;
 
                     if (to.sqrMagnitude > 0.01f && !LockYaw && Body != null)
                     {
                         var look = Quaternion.LookRotation(to.normalized, Vector3.up);
-                        Body.rotation = Quaternion.RotateTowards(Body.rotation, look, 140f * Time.deltaTime);
+                        Body.rotation = Quaternion.RotateTowards(Body.rotation, look, 140f * dt);
                     }
                     yield return null;
                 }
             }
+            _driveRoutine = null;
             onDone?.Invoke();
         }
 
@@ -65,7 +73,7 @@ namespace WarehouseTycoon.Warehouse
         public void Build(float length, Color[] cartonColors)
         {
             Length = length;
-            _beltMat = WorldMaterials.Textured(Color.white, WorldMaterials.Belt(), 4f, 0.45f);
+            _beltMat = new Material(WorldMaterials.Textured(Color.white, WorldMaterials.Belt(), 4f, 0.45f));
 
             // frame + belt surface
             Prim.Box(transform, "frame", new Vector3(0, 0.45f, 0), new Vector3(length, 0.18f, 1.2f),
@@ -89,23 +97,30 @@ namespace WarehouseTycoon.Warehouse
             }
         }
 
+        void OnDestroy()
+        {
+            if (_beltMat != null) Destroy(_beltMat);
+        }
+
         void Update()
         {
             if (_cartons == null) return;
+            float dt = GameManager.SimDeltaTime;
+            if (dt <= 0f) return;
             float half = Length / 2f - 0.4f;
             for (int i = 0; i < _cartons.Length; i++)
             {
                 var t = _cartons[i];
                 if (t == null) continue;
                 float span = half * 2f;
-                float x = t.localPosition.x + Speed * Time.deltaTime;
+                float x = t.localPosition.x + Speed * dt;
                 if (x > half) x -= span;
                 t.localPosition = new Vector3(x, 0f, 0f);
             }
-            if (_beltMat != null && _beltMat.mainTexture != null)
+            if (_beltMat != null && _beltMat.mainTexture != null && _beltMat.HasProperty("_BaseMap"))
             {
                 var off = _beltMat.GetTextureOffset("_BaseMap");
-                off.x += Speed * Time.deltaTime * 0.5f;
+                off.x += Speed * dt * 0.5f;
                 _beltMat.SetTextureOffset("_BaseMap", off);
             }
         }
@@ -143,10 +158,14 @@ namespace WarehouseTycoon.Warehouse
                 WorldMaterials.Get(new Color(0.95f, 0.55f, 0.1f), 0.35f));
         }
 
+        float _walkPhase;
+
         void Update()
         {
             if (_waypoints == null || _waypoints.Length == 0 || _body == null) return;
-            if (_wait > 0f) { _wait -= Time.deltaTime; return; }
+            float dt = GameManager.SimDeltaTime;
+            if (dt <= 0f) return;
+            if (_wait > 0f) { _wait -= dt; return; }
 
             var target = _waypoints[_idx];
             target.y = transform.position.y;
@@ -158,11 +177,11 @@ namespace WarehouseTycoon.Warehouse
                 _wait = UnityEngine.Random.Range(0.6f, 3f);
                 return;
             }
-            transform.position += to.normalized * (WalkSpeed * Time.deltaTime);
+            transform.position += to.normalized * (WalkSpeed * dt);
             var look = Quaternion.LookRotation(to.normalized, Vector3.up);
-            _body.rotation = Quaternion.RotateTowards(_body.rotation, look, 360f * Time.deltaTime);
-            // walking bob
-            _body.localPosition = new Vector3(0f, Mathf.Abs(Mathf.Sin(Time.time * 8f)) * 0.04f, 0f);
+            _body.rotation = Quaternion.RotateTowards(_body.rotation, look, 360f * dt);
+            _walkPhase += dt * 8f;
+            _body.localPosition = new Vector3(0f, Mathf.Abs(Mathf.Sin(_walkPhase)) * 0.04f, 0f);
         }
     }
 }

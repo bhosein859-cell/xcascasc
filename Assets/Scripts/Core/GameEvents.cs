@@ -1,4 +1,5 @@
 using System;
+using UnityEngine;
 
 namespace WarehouseTycoon.Core
 {
@@ -46,6 +47,7 @@ namespace WarehouseTycoon.Core
         public static void RaiseSpeed(int s) => Safe(SpeedChanged, s);
 
         static void Safe<T>(Action<T> h, T arg) { try { h?.Invoke(arg); } catch (Exception e) { Debug.LogException(e); } }
+        static void Safe<T1, T2>(Action<T1, T2> h, T1 a, T2 b) { try { h?.Invoke(a, b); } catch (Exception e) { Debug.LogException(e); } }
         static void Safe(Action h) { try { h?.Invoke(); } catch (Exception e) { Debug.LogException(e); } }
     }
 

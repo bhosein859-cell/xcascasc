@@ -12,9 +12,9 @@ namespace WarehouseTycoon.Warehouse
     {
         public static CameraController Instance { get; private set; }
 
-        public float Yaw = 45f;
-        public float Pitch = 52f;
-        public float Distance = 48f;
+        public float Yaw = 20f;
+        public float Pitch = 50f;
+        public float Distance = 54f;
 
         Vector3 _pivot = Vector3.zero;
         bool _follow;
@@ -77,11 +77,13 @@ namespace WarehouseTycoon.Warehouse
         {
             switch (key)
             {
-                case "q": Yaw -= 15f; break;
-                case "e": Yaw += 15f; break;
+                case "q": RotateBy(-15f); break;
+                case "e": RotateBy(15f); break;
                 case "f": ToggleFollow(); break;
             }
         }
+
+        public void RotateBy(float degrees) => Yaw += degrees;
 
         public void ToggleFollow()
         {

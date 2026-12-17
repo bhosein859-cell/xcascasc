@@ -3,7 +3,9 @@
 #   • APK  → every run (side-load / test install, ARM64+ARMv7, IL2CPP)
 #   • AAB  → git tags / releases, or workflow_dispatch input "aab"
 # Required secrets:
-#   UNITY_LICENSE           (Unity activation file contents)
+#   Personal license: UNITY_LICENSE + UNITY_EMAIL + UNITY_PASSWORD
+#   Plus/Pro license: UNITY_EMAIL + UNITY_PASSWORD + UNITY_SERIAL
+# Optional release signing secrets (omit for debug-signed test APK):
 #   ANDROID_KEYSTORE_BASE64 (base64 of your release .keystore — NEVER commit it)
 #   ANDROID_KEYSTORE_PASS, ANDROID_KEY_ALIAS, ANDROID_KEY_PASS
 # ============================================================
@@ -52,15 +54,25 @@ jobs:
           restore-keys: |
             Library-and-
 
-      - name: Prepare Android keystore (from secrets — never from repo)
+      - name: Resolve build metadata & decode keystore inside workspace
+        id: meta
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
-            echo "Keystore decoded ($(wc -c < "$RUNNER_TEMP/release.keystore") bytes)."
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "version=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
           else
+            echo "version=0.1.0" >> "$GITHUB_OUTPUT"
+          fi
+
+          # Must live inside the workspace so the GameCI Docker container can read it.
+          # *.keystore is gitignored and removed in the always() cleanup step below.
+          if [ -n "$KS_B64" ]; then
+            printf '%s' "$KS_B64" | tr -d '[:space:]' | base64 -d > .ci-release.keystore
+            echo "ks_arg=-androidKeystorePath .ci-release.keystore" >> "$GITHUB_OUTPUT"
+            echo "Keystore decoded ($(wc -c < .ci-release.keystore) bytes)."
+          else
+            echo "ks_arg=" >> "$GITHUB_OUTPUT"
             echo "::warning::ANDROID_KEYSTORE_BASE64 not set — APK will use debug signing (test only)."
           fi
 
@@ -71,14 +83,15 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
-          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
-          ANDROID_BUILD_AAB: '0'
-          GIT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         with:
           targetPlatform: Android
+          versioning: None
+          androidExportType: androidPackage
+          androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          androidKeyaliasName: ${{ secrets.ANDROID_KEY_ALIAS }}
+          androidKeyaliasPass: ${{ secrets.ANDROID_KEY_PASS }}
           buildMethod: WarehouseTycoon.EditorTools.BuildScript.BuildAndroid
+          customParameters: -wtBuildVersion ${{ steps.meta.outputs.version }} -wtBuildNumber ${{ github.run_number }} ${{ steps.meta.outputs.ks_arg }}
           allowDirtyBuild: true
 
       - name: Build AAB (tags / releases / manual opt-in)
@@ -89,15 +102,20 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
-          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
-          ANDROID_BUILD_AAB: '1'
-          GIT_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         with:
           targetPlatform: Android
+          versioning: None
+          androidExportType: androidAppBundle
+          androidKeystorePass: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          androidKeyaliasName: ${{ secrets.ANDROID_KEY_ALIAS }}
+          androidKeyaliasPass: ${{ secrets.ANDROID_KEY_PASS }}
           buildMethod: WarehouseTycoon.EditorTools.BuildScript.BuildAndroid
+          customParameters: -wtBuildVersion ${{ steps.meta.outputs.version }} -wtBuildNumber ${{ github.run_number }} -androidBuildAab ${{ steps.meta.outputs.ks_arg }}
           allowDirtyBuild: true
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f .ci-release.keystore
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4

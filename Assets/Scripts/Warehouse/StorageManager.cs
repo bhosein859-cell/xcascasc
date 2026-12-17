@@ -32,7 +32,17 @@ namespace WarehouseTycoon.Warehouse
 
         public void Initialize() => Instance = this;
 
-        void Awake() => Instance = this;
+        void Awake()
+        {
+            Instance = this;
+            GameEvents.StockChanged += RefreshMetrics;
+        }
+
+        void OnDestroy()
+        {
+            GameEvents.StockChanged -= RefreshMetrics;
+            if (Instance == this) Instance = null;
+        }
 
         public void SetTotal(int total) { TotalLocations = total; RefreshMetrics(); }
 

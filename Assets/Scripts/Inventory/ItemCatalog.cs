@@ -67,7 +67,7 @@ namespace WarehouseTycoon.Inventory
                 new ItemDef("towel",     "حوله نخی",          "Cotton Towels",    "C", 18, 11, 1, 0,  8, new Color(0.75f,0.60f,0.50f)),
                 new ItemDef("lamp",      "لامپ LED",          "LED Bulbs",        "C", 15, 9,  1, 0,  9, new Color(0.90f,0.90f,0.70f)),
                 new ItemDef("battery",   "باتری قلمی",        "AA Batteries",     "C", 20, 12, 1, 1080, 10, new Color(0.20f,0.20f,0.22f)),
-                new ItemDef("batterycold","یخچالی منجمد",      "Frozen Meat",      "C", 60, 44, 2, 90, 2, new Color(0.85f,0.55f,0.55f), cold: true),
+                new ItemDef("batterycold","گوشت منجمد",       "Frozen Meat",      "C", 60, 44, 2, 90, 2, new Color(0.85f,0.55f,0.55f), cold: true),
             };
         }
 

@@ -207,5 +207,10 @@ namespace WarehouseTycoon.Warehouse
         }
 
         void Awake() => Initialize();
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
     }
 }

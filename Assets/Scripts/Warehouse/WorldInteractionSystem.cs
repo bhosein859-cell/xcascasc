@@ -4,19 +4,20 @@ using WarehouseTycoon.Core;
 using WarehouseTycoon.Inputs;
 using WarehouseTycoon.Inventory;
 using WarehouseTycoon.Missions;
+using WarehouseTycoon.UI;
 
 namespace WarehouseTycoon.Warehouse
 {
     /// <summary>
-    /// Bridges pointer input to the 3D world: click-to-select / click-to-place and
-    /// true drag & drop of pallets between storage locations (mouse + touch).
-    /// World clicks are consumed by the active mission first (mission-specific targets),
-    /// then fall back to generic stack moving.
+    /// Bridges pointer input to the 3D world: hover inspection, click-to-select /
+    /// click-to-place and true drag & drop of pallets between storage locations (mouse + touch).
+    /// World clicks are consumed by the active mission first, then fall back to generic moves.
     /// </summary>
     public class WorldInteractionSystem : MonoBehaviour
     {
         Camera _cam;
         StorageLocation _selected;
+        StorageLocation _hovered;
         StorageLocation _dragSource;
         GameObject _ghost;
         bool _pressValid;
@@ -32,6 +33,8 @@ namespace WarehouseTycoon.Warehouse
                 input.PointerPressed += OnPressed;
                 input.PointerReleased += OnReleased;
                 input.PointerDragged += OnDragged;
+                input.PointerMoved += OnMoved;
+                input.PointerCanceled += OnCanceled;
             }
         }
 
@@ -43,28 +46,66 @@ namespace WarehouseTycoon.Warehouse
                 input.PointerPressed -= OnPressed;
                 input.PointerReleased -= OnReleased;
                 input.PointerDragged -= OnDragged;
+                input.PointerMoved -= OnMoved;
+                input.PointerCanceled -= OnCanceled;
             }
         }
 
         // ------------------------------------------------------------------
         void OnPressed(Vector2 screenPos)
         {
-            // Defer one frame so UGUI (InputSystemUIInputModule) has processed the touch
-            // and hover blockers have updated OverUI — prevents click-through on mobile.
+            // Defer to Update so UGUI (InputSystemUIInputModule) processes the pointer first.
             _pendingPress = screenPos;
             _hasPendingPress = true;
+        }
+
+        void OnCanceled()
+        {
+            _hasPendingPress = false;
+            _pressValid = false;
+            _dragSource = null;
+            DestroyGhost();
+        }
+
+        void OnMoved(Vector2 screenPos)
+        {
+            if (UIManager.Instance != null && UIManager.Instance.HasOpenModal) return;
+            if (PlatformInputManager.OverUI || PlatformInputManager.IsOverUI(screenPos))
+            {
+                if (_hovered != null)
+                {
+                    _hovered = null;
+                    UIManager.Instance?.ShowLocationInfo(_selected);
+                }
+                return;
+            }
+
+            var loc = RaycastLocation(screenPos);
+            if (!ReferenceEquals(loc, _hovered))
+            {
+                _hovered = loc;
+                UIManager.Instance?.ShowLocationInfo(_hovered ?? _selected);
+            }
         }
 
         void Update()
         {
             if (!_hasPendingPress) return;
+            ConsumePendingPress();
+        }
+
+        void ConsumePendingPress()
+        {
             _hasPendingPress = false;
+            if (UIManager.Instance != null && UIManager.Instance.HasOpenModal)
+            { _pressValid = false; return; }
             if (PlatformInputManager.OverUI || PlatformInputManager.IsOverUI(_pendingPress))
             { _pressValid = false; return; }
 
             _pressPos = _pendingPress;
             _pressValid = true;
             _dragSource = RaycastLocation(_pendingPress);
+            if (_dragSource != null) UIManager.Instance?.ShowLocationInfo(_dragSource);
 
             // Mission-specific clicks are handled immediately (press semantics).
             if (MissionManager.Instance != null && MissionManager.Instance.ExpectsWorldClick)
@@ -74,48 +115,48 @@ namespace WarehouseTycoon.Warehouse
                 {
                     _pressValid = false;
                     _dragSource = null;
-                    return;
                 }
             }
         }
 
         void OnDragged(Vector2 pos, Vector2 delta)
         {
+            if (_hasPendingPress) ConsumePendingPress();
             if (!_pressValid || PlatformInputManager.OverUI) return;
+            if (MissionManager.Instance != null && MissionManager.Instance.BlockGenericMove) return;
             if ((pos - _pressPos).magnitude < GameConfig.DragThresholdPixels) return;
-
-            if (_dragSource == null)
-            {
-                // camera pan is handled by CameraController; nothing to drag
-                return;
-            }
+            if (_dragSource == null || !_dragSource.Occupied) return;
 
             EnsureGhost();
-            var point = RaycastPlane(pos, 1.2f);
-            _ghost.transform.position = point;
+            _ghost.transform.position = RaycastPlane(pos, 1.2f);
         }
 
         void OnReleased(Vector2 pos)
         {
-            if (!_pressValid) { _pressValid = false; DestroyGhost(); return; }
+            if (_hasPendingPress) ConsumePendingPress();
+            if (!_pressValid) { DestroyGhost(); return; }
             _pressValid = false;
-            if (PlatformInputManager.IsOverUI(pos))   // released over UI → never click the world
+            if (UIManager.Instance != null && UIManager.Instance.HasOpenModal)
+            { DestroyGhost(); _dragSource = null; return; }
+            if (PlatformInputManager.IsOverUI(pos))
             { DestroyGhost(); _dragSource = null; return; }
 
             bool wasDragging = (pos - _pressPos).magnitude >= GameConfig.DragThresholdPixels;
             var target = RaycastLocation(pos);
 
-            if (wasDragging && _dragSource != null)
+            if (wasDragging && _dragSource != null && _dragSource.Occupied)
             {
-                if (target != null && target != _dragSource) TryMove(_dragSource, target);
+                if (target != null && !ReferenceEquals(target, _dragSource)) TryMove(_dragSource, target);
                 DestroyGhost();
                 _dragSource = null;
                 return;
             }
 
-            // ---- click semantics ----
             DestroyGhost();
+            _dragSource = null;
             if (target == null) { Deselect(); return; }
+
+            UIManager.Instance?.ShowLocationInfo(target);
 
             if (_selected == null)
             {
@@ -128,7 +169,6 @@ namespace WarehouseTycoon.Warehouse
 
             if (!target.Occupied) { var src = _selected; Deselect(); TryMove(src, target); return; }
 
-            // occupied target: switch selection (or move if same SKU)
             var srcLot = _selected.PrimaryItem;
             var dstLot = target.PrimaryItem;
             if (srcLot != null && srcLot == dstLot)
@@ -149,19 +189,21 @@ namespace WarehouseTycoon.Warehouse
             _selected?.SetHighlight(false);
             _selected = loc;
             _selected.SetHighlight(true);
+            UIManager.Instance?.ShowLocationInfo(_selected);
             AudioManager.I?.Play("select");
         }
 
         void Deselect()
         {
             if (_selected != null) { _selected.SetHighlight(false); _selected = null; }
+            UIManager.Instance?.ShowLocationInfo(_hovered);
         }
 
         void TryMove(StorageLocation src, StorageLocation dst)
         {
             if (MissionManager.Instance != null && MissionManager.Instance.BlockGenericMove)
             {
-                GameEvents.RaiseToast("در جریان مأموریت، جابه‌جایی آزاد غیرفعال است.");
+                GameEvents.RaiseToast("در این مرحله، جابه‌جایی آزاد غیرفعال است.");
                 return;
             }
             var fl = ForkliftController.Instance;
@@ -216,10 +258,9 @@ namespace WarehouseTycoon.Warehouse
             if (_ghost != null) return;
             _ghost = new GameObject("drag-ghost");
             var m = WorldMaterials.Transparent(new Color(0.1f, 0.9f, 0.8f, 0.35f), 0.9f);
-            Prim.Box(_ghost.transform, "g", Vector3.zero, new Vector3(1.8f, 1.6f, 1.8f), m);
-            var rb = _ghost.AddComponent<Rigidbody>();
-            rb.isKinematic = true;
-            rb.useGravity = false;
+            var box = Prim.Box(_ghost.transform, "g", Vector3.zero, new Vector3(1.8f, 1.6f, 1.8f), m);
+            var r = box.GetComponent<MeshRenderer>();
+            if (r != null) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         void DestroyGhost()

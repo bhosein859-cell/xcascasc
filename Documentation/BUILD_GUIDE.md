@@ -76,13 +76,15 @@ cached `Library/` folder for speed.
 
 **Personal (free) license — recommended:**
 1. Follow game-ci's activation guide: https://game.ci/docs/github/activation
-   (run their activation workflow locally to produce a `.ulf` file).
+   (activate a free personal license locally via **Unity Hub → Preferences → Licenses → Add** to generate a `.ulf` file).
 2. Repo → **Settings → Secrets and variables → Actions → New repository secret**:
    - `UNITY_LICENSE` = *entire contents* of the `.ulf` file.
+   - `UNITY_EMAIL` = your Unity account email.
+   - `UNITY_PASSWORD` = your Unity account password.
 
 **Plus/Pro:** add `UNITY_EMAIL`, `UNITY_PASSWORD`, `UNITY_SERIAL` instead.
 
-> The `.ulf` contains no password; still never commit it — `.gitignore` already blocks `*.ulf`.
+> Never commit `.ulf` files or passwords — `.gitignore` already blocks `*.ulf`.
 
 ### 3.2 Android signing secrets
 
@@ -96,8 +98,9 @@ Add secrets:
 - `ANDROID_KEY_ALIAS`
 - `ANDROID_KEY_PASS`
 
-The workflow decodes the keystore into `$RUNNER_TEMP` (outside the workspace) and deletes
-nothing afterwards because runners are ephemeral. **The keystore itself never enters the repo.**
+The workflow decodes the keystore temporarily into `.ci-release.keystore` inside the
+workspace (so the GameCI Docker container can access it; `*.keystore` is gitignored) and
+removes it in an `if: always()` cleanup step. **The keystore itself never enters the repo.**
 If the secret is missing, the build still succeeds with debug signing (warning emitted).
 
 ### 3.3 Versioning

@@ -74,7 +74,8 @@ namespace WarehouseTycoon.Warehouse
                 for (float z = -12f; z <= 12f; z += 8f)
                 {
                     Prim.Box(root, "light-fix", new Vector3(x, 7.6f, z), new Vector3(2.4f, 0.12f, 0.5f), fixMat);
-                    if (Mathf.Abs(x) <= 20f && (Mathf.Abs(z - 6f) < 1f || Mathf.Abs(z + 6f) < 1f))
+                    if ((Mathf.Abs(x) < 1f || Mathf.Abs(Mathf.Abs(x) - 16f) < 1f) &&
+                        (Mathf.Abs(z - 4f) < 1f || Mathf.Abs(z + 4f) < 1f))
                     {
                         var lg = new GameObject("InteriorLight");
                         lg.transform.SetParent(root, false);
@@ -116,8 +117,8 @@ namespace WarehouseTycoon.Warehouse
                 new[] { -8f, 0f, 8f }, 4f, 4.8f, doorFacing: -1);
             // ---- north wall (with window strip) ----
             BuildWallSolid(env, new Vector3(0, 0, 20f), Vector3.right, 61.2f, h, wallMat, trim, glass, windows: true);
-            // ---- south wall ----
-            BuildWallSolid(env, new Vector3(0, 0, -20f), Vector3.right, 61.2f, h, wallMat, trim, glass, windows: true);
+            // ---- south wall (low isometric cutaway so the front view stays unobstructed) ----
+            BuildWallSolid(env, new Vector3(0, 0, -20f), Vector3.right, 61.2f, 1.5f, wallMat, trim, glass, windows: false);
 
             // roof trusses (open roof for isometric camera)
             var truss = M(new Color(0.30f, 0.33f, 0.38f), 0.5f, 0.6f);
@@ -303,7 +304,8 @@ namespace WarehouseTycoon.Warehouse
         static void FloorPad(Transform parent, float x, float z, float w = 2.2f, float d = 2.2f)
         {
             var m = WorldMaterials.Transparent(new Color(0.1f, 0.1f, 0.12f, 0.35f), 0.3f);
-            Prim.Box(parent, "pad", new Vector3(x, 0.017f, z), new Vector3(w, 0.016f, d), m);
+            var go = Prim.Box(parent, "pad", new Vector3(x, 0.017f, z), new Vector3(w, 0.016f, d), m);
+            go.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         static void BuildReceiving(Transform zones, WarehouseManager wh)
@@ -470,8 +472,9 @@ namespace WarehouseTycoon.Warehouse
             {
                 Prim.Box(g, "freezer", new Vector3(x, 3.2f, 17.5f), new Vector3(1.8f, 1.1f, 0.7f),
                     M(new Color(0.8f, 0.84f, 0.88f), 0.5f, 0.4f));
-                Prim.Cylinder(g, "fan", new Vector3(x, 3.2f, 17.1f), new Vector3(0.7f, 0.06f, 0.7f),
+                var fan = Prim.Cylinder(g, "fan", new Vector3(x, 3.2f, 17.1f), new Vector3(0.7f, 0.06f, 0.7f),
                     M(new Color(0.2f, 0.22f, 0.25f), 0.4f, 0.6f));
+                fan.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             }
             // frost light
             var coldLight = new GameObject("ColdLight");
@@ -711,14 +714,11 @@ namespace WarehouseTycoon.Warehouse
                 M(new Color(0.5f, 0.42f, 0.32f), 0.5f));
             Prim.Box(g, "bench-leg", new Vector3(-24f, 0.42f, Layout.MntZ0 + 4.5f), new Vector3(3.0f, 0.85f, 0.9f),
                 M(new Color(0.3f, 0.32f, 0.36f), 0.4f, 0.6f));
-            // tyre stacks
+            // tyre stacks (flat horizontal stack along Y)
             var tyre = M(new Color(0.12f, 0.12f, 0.13f), 0.6f);
             for (int i = 0; i < 3; i++)
-            {
-                var t = Prim.Cylinder(g, "tyre", new Vector3(-27.8f, 0.16f + i * 0.3f, Layout.MntZ1 - 1.6f),
+                Prim.Cylinder(g, "tyre", new Vector3(-27.8f, 0.16f + i * 0.3f, Layout.MntZ1 - 1.6f),
                     new Vector3(0.75f, 0.15f, 0.75f), tyre);
-                t.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            }
             // oil drums
             Prim.Cylinder(g, "drum", new Vector3(-21.5f, 0.55f, Layout.MntZ1 - 1.8f), new Vector3(0.6f, 0.55f, 0.6f),
                 M(new Color(0.15f, 0.35f, 0.7f), 0.5f, 0.4f));
@@ -815,7 +815,7 @@ namespace WarehouseTycoon.Warehouse
                 for (float x = -3f; x <= 3f; x += 3f)
                 {
                     var w = Prim.Cylinder(t, "wheel", new Vector3(x, 0.45f, i * 1.25f), new Vector3(0.85f, 0.3f, 0.85f), wheel);
-                    w.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                    w.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
                 }
             // landing gear
             Prim.Box(t, "gear", new Vector3(3.6f, 0.45f, 0), new Vector3(0.2f, 0.9f, 0.2f), M(DarkTrim, 0.5f));
@@ -885,9 +885,9 @@ namespace WarehouseTycoon.Warehouse
             for (int sx = -1; sx <= 1; sx += 2)
             {
                 var wf = Prim.Cylinder(body, "wheel", new Vector3(sx * 0.62f, 0.42f, 0.45f), new Vector3(0.8f, 0.26f, 0.8f), wheelM);
-                wf.transform.rotation = Quaternion.Euler(0f, 0f, 90f);
+                wf.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
                 var wr = Prim.Cylinder(body, "wheel", new Vector3(sx * 0.62f, 0.35f, -1.1f), new Vector3(0.62f, 0.24f, 0.62f), wheelM);
-                wr.transform.rotation = Quaternion.Euler(0f, 0f, 90f);
+                wr.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
             }
             fl.Bind(body, forkRise);
             wh.Forklift = fl;
@@ -948,7 +948,7 @@ namespace WarehouseTycoon.Warehouse
                 for (int s = -1; s <= 1; s += 2)
                 {
                     var w = Prim.Cylinder(model, "wheel", new Vector3(x, 0.55f, s * 1.25f), new Vector3(1.0f, 0.32f, 1.0f), wheelM);
-                    w.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                    w.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
                 }
             // marker lights
             foreach (float x in new float[] { -6f, -4.2f, -2.4f, -0.6f, 1.2f })
@@ -957,8 +957,8 @@ namespace WarehouseTycoon.Warehouse
 
             actor.Bind(body);
             actor.LockYaw = true;
-            // click target for loading missions
-            Prim.AddCollider(go, new Vector3(0f, 2.2f, 0f), new Vector3(13f, 4.6f, 3.2f));
+            // Collider sits on model space so it matches the trailer/cab without covering dock-threshold pallets.
+            Prim.AddCollider(model.gameObject, new Vector3(-1.4f, 2.2f, 0f), new Vector3(10.6f, 4.4f, 2.7f));
             return actor;
         }
 

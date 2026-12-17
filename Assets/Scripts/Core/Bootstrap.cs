@@ -54,7 +54,10 @@ namespace WarehouseTycoon.Core
             var missions = NewSystem<MissionManager>("MissionManager");
             var save = NewSystem<SaveSystem.SaveSystem>("SaveSystem");
             var audio = NewSystem<AudioManager>("AudioManager");
-            var input = NewSystem<PlatformInputManager>("PlatformInputManager");
+            var input = PlatformInputManager.Instance != null
+                ? PlatformInputManager.Instance
+                : NewSystem<PlatformInputManager>("PlatformInputManager");
+            PlatformInputManager.ResetUIHover();
             var worldFx = NewSystem<WorldInteractionSystem>("WorldInteractionSystem");
 
             // ---------- 3D world ----------
@@ -92,10 +95,13 @@ namespace WarehouseTycoon.Core
             gm.Initialize(econ, inv, storage, wh, orders, missions, save, audio, ui);
 
             // ---------- Initial state ----------
+            Education.EducationService.Glossary.Clear();
             inv.SeedStarterStock();
             wh.RefreshAllVisuals();
             storage.RefreshMetrics();
+            econ.RefreshAndPublish();
             missions.BeginAt(0);
+            gm.SetPaused(true, playSound: false);
             ui.ShowIntro();
             audio.Play("startup");
         }

@@ -30,6 +30,11 @@ namespace WarehouseTycoon.Economy
         long _shippedUnits;
         bool _stockoutCharged;
 
+        public long DueTotal => _dueTotal;
+        public long CompleteOnTime => _completeOnTime;
+        public long PickedUnits => _pickedUnits;
+        public long ShippedUnits => _shippedUnits;
+
         readonly Dictionary<string, double> _cache = new Dictionary<string, double>();
 
         public void Initialize()
@@ -52,16 +57,31 @@ namespace WarehouseTycoon.Economy
             Publish();
         }
 
-        public void Restore(double money, double satisfaction, double cost, double revenue)
+        public void Restore(double money, double satisfaction, double cost, double revenue,
+            long dueTotal = 0, long completeOnTime = 0, long pickedUnits = 0, long shippedUnits = 0)
         {
             Money = money;
-            Satisfaction = satisfaction;
+            Satisfaction = System.Math.Max(0.0, System.Math.Min(100.0, satisfaction));
             TotalOperationalCost = cost;
             TotalRevenue = revenue;
+            _dueTotal = dueTotal;
+            _completeOnTime = completeOnTime;
+            _pickedUnits = pickedUnits;
+            _shippedUnits = shippedUnits;
             FulfillmentRate = EducationService.FillRate(_completeOnTime, _dueTotal);
+            var gm = GameManager.Instance;
+            double hours = System.Math.Max(1.0, (gm != null ? gm.Day : 1) * 8.0);
+            PickingEfficiency = _pickedUnits > 0 ? _pickedUnits / hours : 12.0;
             Productivity = TotalRevenue / System.Math.Max(1.0, TotalOperationalCost);
             GameEvents.RaiseMoney(Money);
             Publish();
+        }
+
+        public void RefreshAndPublish() => Publish();
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
         }
 
         public void ApplyCost(string reason, double amount)
@@ -86,14 +106,14 @@ namespace WarehouseTycoon.Economy
         public void WrongPick()
         {
             ApplyCost("برداشت اشتباه", GameConfig.WrongPickPenalty);
-            Satisfaction = Mathf.Max(0, Satisfaction - 6);
+            Satisfaction = System.Math.Max(0.0, Satisfaction - 6.0);
             Publish();
         }
 
         public void LateOrder(CustomerOrder o)
         {
             _dueTotal++;
-            Satisfaction = Mathf.Max(0, Satisfaction - 12);
+            Satisfaction = System.Math.Max(0.0, Satisfaction - 12.0);
             ApplyCost("تأخیر در ارسال", GameConfig.StockoutPenalty * 0.6);
             Publish();
         }
@@ -103,7 +123,7 @@ namespace WarehouseTycoon.Economy
             if (_stockoutCharged) return;
             _stockoutCharged = true;
             ApplyCost("کمبود موجودی (از دست رفتن فروش)", GameConfig.StockoutPenalty);
-            Satisfaction = Mathf.Max(0, Satisfaction - 15);
+            Satisfaction = System.Math.Max(0.0, Satisfaction - 15.0);
             GameEvents.RaiseToast($"کمبود موجودی: {itemFa}!");
             Publish();
         }
@@ -114,7 +134,7 @@ namespace WarehouseTycoon.Economy
         {
             _pickedUnits += units;
             var gm = GameManager.Instance;
-            double hours = Mathf.Max(1f, (gm != null ? gm.Day : 1) * 8f);
+            double hours = System.Math.Max(1.0, (gm != null ? gm.Day : 1) * 8.0);
             PickingEfficiency = _pickedUnits / hours;
             Publish();
         }
@@ -122,22 +142,25 @@ namespace WarehouseTycoon.Economy
         public void WrongInspection()
         {
             ApplyCost("خطای بازرسی", 90);
-            Satisfaction = Mathf.Max(0, Satisfaction - 3);
+            Satisfaction = System.Math.Max(0.0, Satisfaction - 3.0);
             Publish();
         }
 
-        public void AddShipment(CustomerOrder order, double revenue, int day)
+        public void AddShipment(CustomerOrder order, double revenue, int day, bool wasLate = false)
         {
             AddRevenue(revenue);
-            _dueTotal++;
-            _completeOnTime++;
+            if (!wasLate)
+            {
+                _dueTotal++;
+                _completeOnTime++;
+            }
             _shippedUnits += order.Units;
-            Satisfaction = Mathf.Min(100, Satisfaction + 4);
+            Satisfaction = System.Math.Min(100.0, Satisfaction + 4.0);
             ApplyCost("حمل‌ونقل مرسوله", GameConfig.TransportCostPerShipment);
             FulfillmentRate = EducationService.FillRate(_completeOnTime, _dueTotal);
             var gm = GameManager.Instance;
-            double hours = Mathf.Max(1f, (gm != null ? gm.Day : 1) * 8f);
-            PickingEfficiency = _pickedUnits / hours;
+            double hours = System.Math.Max(1.0, (gm != null ? gm.Day : 1) * 8.0);
+            PickingEfficiency = _pickedUnits > 0 ? _pickedUnits / hours : PickingEfficiency;
             Productivity = TotalRevenue / System.Math.Max(1.0, TotalOperationalCost);
             Publish();
         }
@@ -163,7 +186,7 @@ namespace WarehouseTycoon.Economy
 
             FulfillmentRate = EducationService.FillRate(_completeOnTime, _dueTotal);
             Productivity = TotalRevenue / System.Math.Max(1.0, TotalOperationalCost);
-            Satisfaction = Mathf.Min(100, Satisfaction + 0.3);   // slow natural recovery
+            Satisfaction = System.Math.Min(100.0, Satisfaction + 0.3);   // slow natural recovery
 
             Publish();
         }

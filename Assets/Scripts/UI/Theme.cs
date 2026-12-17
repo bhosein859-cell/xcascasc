@@ -40,26 +40,25 @@ namespace WarehouseTycoon.UI
         static Sprite _rounded;
         static Sprite _circle;
 
-        /// <summary>Rounded-rect sprite generated at runtime (no binary assets).</summary>
+        /// <summary>9-sliced rounded-rect sprite generated at runtime (no binary assets).</summary>
         public static Sprite Rounded(int radius = 12, int size = 64)
         {
             if (_rounded != null) return _rounded;
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            float r = radius, half = size / 2f;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            float r = radius;
             for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++)
                 {
-                    float dx = Mathf.Max(0, Mathf.Max(half - r - x, x - (half + r - size)));
-                    float dy = Mathf.Max(0, Mathf.Max(half - r - y, y - (half + r - size)));
-                    // distance to rounded rect edge
-                    float cx = Mathf.Clamp(x, r, size - r);
-                    float cy = Mathf.Clamp(y, r, size - r);
+                    float cx = Mathf.Clamp(x, r, size - 1 - r);
+                    float cy = Mathf.Clamp(y, r, size - 1 - r);
                     float d = Vector2.Distance(new Vector2(x, y), new Vector2(cx, cy));
                     float a = Mathf.Clamp01(r - d + 0.5f);
                     tex.SetPixel(x, y, new Color(1, 1, 1, a));
                 }
             tex.Apply();
-            _rounded = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+            var border = new Vector4(radius, radius, radius, radius);
+            _rounded = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f),
+                100f, 0, SpriteMeshType.FullRect, border);
             return _rounded;
         }
 
@@ -98,8 +97,25 @@ namespace WarehouseTycoon.UI
         UnityEngine.EventSystems.IPointerEnterHandler,
         UnityEngine.EventSystems.IPointerExitHandler
     {
-        public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData eventData) => PlatformInputManager.OverUI = true;
-        public void OnPointerExit(UnityEngine.EventSystems.PointerEventData eventData) => PlatformInputManager.OverUI = false;
+        bool _hovered;
+
+        public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData eventData)
+        {
+            if (_hovered) return;
+            _hovered = true;
+            PlatformInputManager.PushUIHover();
+        }
+
+        public void OnPointerExit(UnityEngine.EventSystems.PointerEventData eventData) => Release();
+        void OnDisable() => Release();
+        void OnDestroy() => Release();
+
+        void Release()
+        {
+            if (!_hovered) return;
+            _hovered = false;
+            PlatformInputManager.PopUIHover();
+        }
     }
 
     /// <summary>Runtime font provider: Vazirmatn (OFL) with graceful fallbacks + shaping detection.</summary>
@@ -220,7 +236,10 @@ namespace WarehouseTycoon.UI
             colors.pressedColor = new Color(0.8f, 0.8f, 0.8f, 1f);
             colors.fadeDuration = 0.08f;
             btn.colors = colors;
-            var label = Label(rt, Wrap(fa), fontSize, fg, TextAnchor.MiddleCenter, font ?? UiFont.Bold);
+            string caption = string.IsNullOrEmpty(en) ? fa : Loc.T(fa, en);
+            var label = Label(rt, Wrap(caption), fontSize, fg, TextAnchor.MiddleCenter, font ?? UiFont.Bold);
+            label.rectTransform.offsetMin = new Vector2(6, 2);
+            label.rectTransform.offsetMax = new Vector2(-6, -2);
             btn.onClick.AddListener(() =>
             {
                 AudioManager.I?.Play("click");
@@ -266,6 +285,7 @@ namespace WarehouseTycoon.UI
             var root = Panel(parent, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0, 0, 0, 0), blocker: false);
             var viewport = Panel(root, "viewport", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0, 0, 0, 0), blocker: false);
             viewport.GetComponent<Image>().raycastTarget = true;   // scroll must catch drags
+            viewport.gameObject.AddComponent<RectMask2D>();
             viewport.gameObject.AddComponent<UIBlocker>();
             var content = VStack(viewport, "content", 6, 8);
             content.anchorMin = new Vector2(0, 1);

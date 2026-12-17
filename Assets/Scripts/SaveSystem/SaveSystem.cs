@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+using WarehouseTycoon.Audio;
 using WarehouseTycoon.Core;
 using WarehouseTycoon.Inventory;
 using WarehouseTycoon.Logistics;
@@ -15,6 +16,7 @@ namespace WarehouseTycoon.SaveSystem
         public string lotId, itemId, locationId;
         public int qty, receivedDay, expiryDay;
         public double unitCost;
+        public bool reserved;
     }
 
     [Serializable]
@@ -43,18 +45,18 @@ namespace WarehouseTycoon.SaveSystem
     [Serializable]
     public class SaveData
     {
-        public int version = 1;
+        public int version = 2;
         public int day = 1;
         public float dayTime;
         public double money;
         public int missionIndex;
-        public int[] objectiveCurrent = new int[0];
         public int missionStep;
         public double satisfaction;
         public double totalCost, totalRevenue;
         public long dueTotal, completeOnTime, pickedUnits, shippedUnits;
-        public int accuracyChecked, accuracyWrong;
-        public double totalTravel; public int moveCount;
+        public long accuracyChecked, accuracyWrong;
+        public double totalTravel;
+        public int moveCount;
         public List<LotData> lots = new List<LotData>();
         public List<PoData> pos = new List<PoData>();
         public List<OrderData> orders = new List<OrderData>();
@@ -74,6 +76,11 @@ namespace WarehouseTycoon.SaveSystem
         public void Initialize() => Instance = this;
 
         void Awake() => Instance = this;
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
 
         public bool HasSave() => File.Exists(SavePath);
 
@@ -98,6 +105,10 @@ namespace WarehouseTycoon.SaveSystem
                     satisfaction = eco?.Satisfaction ?? 100,
                     totalCost = eco?.TotalOperationalCost ?? 0,
                     totalRevenue = eco?.TotalRevenue ?? 0,
+                    dueTotal = eco?.DueTotal ?? 0,
+                    completeOnTime = eco?.CompleteOnTime ?? 0,
+                    pickedUnits = eco?.PickedUnits ?? 0,
+                    shippedUnits = eco?.ShippedUnits ?? 0,
                     accuracyChecked = inv.AccuracyChecked,
                     accuracyWrong = inv.AccuracyWrong,
                     totalTravel = st?.TotalTravelDistance ?? 0,
@@ -111,7 +122,8 @@ namespace WarehouseTycoon.SaveSystem
                     data.lots.Add(new LotData
                     {
                         lotId = l.LotId, itemId = l.ItemId, locationId = l.LocationId,
-                        qty = l.Qty, receivedDay = l.ReceivedDay, expiryDay = l.ExpiryDay, unitCost = l.UnitCost
+                        qty = l.Qty, receivedDay = l.ReceivedDay, expiryDay = l.ExpiryDay,
+                        unitCost = l.UnitCost, reserved = l.Reserved
                     });
                 foreach (var p in inv.PendingPOs)
                     data.pos.Add(new PoData
@@ -159,7 +171,8 @@ namespace WarehouseTycoon.SaveSystem
                         inv.Lots.Add(new StockLot
                         {
                             LotId = l.lotId, ItemId = l.itemId, LocationId = l.locationId,
-                            Qty = l.qty, ReceivedDay = l.receivedDay, ExpiryDay = l.expiryDay, UnitCost = l.unitCost
+                            Qty = l.qty, ReceivedDay = l.receivedDay, ExpiryDay = l.expiryDay,
+                            UnitCost = l.unitCost, Reserved = l.reserved
                         });
                     inv.PendingPOs.Clear();
                     foreach (var p in data.pos)
@@ -169,9 +182,10 @@ namespace WarehouseTycoon.SaveSystem
                         });
                     inv.AccuracyChecked = data.accuracyChecked;
                     inv.AccuracyWrong = data.accuracyWrong;
+                    inv.SyncSequencesFromLoaded();
                 }
 
-                if (om != null && data.orders.Count > 0)
+                if (om != null)
                 {
                     om.Orders.Clear();
                     foreach (var o in data.orders)
@@ -181,24 +195,35 @@ namespace WarehouseTycoon.SaveSystem
                             Id = o.id, CreatedDay = o.createdDay, DueDay = o.dueDay,
                             CustomerFa = o.customerFa, Strategy = o.strategy, MissionOrder = o.missionOrder
                         };
-                        Enum.TryParse(o.state, out OrderState stt);
+                        if (!Enum.TryParse(o.state, out OrderState stt)) stt = OrderState.Pending;
                         co.State = stt;
                         foreach (var l in o.lines)
                             co.Lines.Add(new OrderLine { ItemId = l.itemId, Qty = l.qty, Picked = l.picked });
                         om.Orders.Add(co);
                     }
+                    om.SyncSequenceFromLoaded();
                 }
 
-                // time + economy + mission
-                GameManager.Instance?.RestoreTime(data.day, data.dayTime);
-                eco?.Restore(data.money, data.satisfaction, data.totalCost, data.totalRevenue);
+                // time + economy + travel
+                gm?.RestoreTime(data.day, data.dayTime);
+                gm?.SetFreePlay(data.missionIndex >= 5);
+                eco?.Restore(data.money, data.satisfaction, data.totalCost, data.totalRevenue,
+                    data.dueTotal, data.completeOnTime, data.pickedUnits, data.shippedUnits);
                 st?.SetTravel(data.totalTravel, data.moveCount);
 
+                // apply persisted settings immediately
                 PlayerPrefs.SetInt("wt_quality", data.quality);
                 PlayerPrefs.SetInt("wt_lang", data.language);
                 PlayerPrefs.SetInt("wt_sound", data.sound);
+                PlayerPrefs.Save();
+
+                if (AudioManager.I != null) AudioManager.I.Muted = data.sound == 0;
+                UI.Loc.Persian = data.language == 1;
+                UI.UIManager.Instance?.ApplyQuality(data.quality, silent: true);
+                UI.UIManager.Instance?.RefreshLocalizedLabels();
 
                 Warehouse.WarehouseManager.Instance?.RefreshAllVisuals();
+                st?.RefreshMetrics();
                 GameEvents.RaiseStock();
                 GameEvents.RaiseOrders();
                 GameEvents.RaiseLoadCompleted();
@@ -206,7 +231,9 @@ namespace WarehouseTycoon.SaveSystem
 
                 // resume the mission at the saved index (objectives rebuilt from live state);
                 // index 5 = free play mode
-                if (gm.Missions != null) gm.Missions.BeginAt(Mathf.Clamp(data.missionIndex, 0, 5));
+                gm?.SetPaused(false, playSound: false);
+                if (gm != null && gm.Missions != null)
+                    gm.Missions.BeginAt(Mathf.Clamp(data.missionIndex, 0, 5));
                 return true;
             }
             catch (Exception e)

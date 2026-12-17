@@ -88,11 +88,30 @@ namespace WarehouseTycoon.Core
         }
 
         // ---- Commands used by UI ----
-        public void TogglePause()
+        public void TogglePause() => SetPaused(!Paused, playSound: true);
+
+        public void SetPaused(bool paused, bool playSound = false)
         {
-            Paused = !Paused;
-            UI.SetPauseLabel(Paused);
-            Audio.Play(Paused ? "pause" : "click");
+            Paused = paused;
+            UI?.SetPauseLabel(Paused);
+            if (playSound) Audio?.Play(Paused ? "pause" : "click");
+        }
+
+        public static float SimDeltaTime
+        {
+            get
+            {
+                var gm = Instance;
+                if (gm == null) return Time.deltaTime;
+                return gm.Paused ? 0f : Time.deltaTime * gm.Speed;
+            }
+        }
+
+        public void SetFreePlay(bool value) => FreePlay = value;
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
         }
 
         public void SetSpeed(int multiplier)
